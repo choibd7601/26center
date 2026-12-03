@@ -58,6 +58,17 @@ export const DOC_CSS = `
 .mt-page.rc-page > .rc-org { margin-top:auto; padding-top:10mm; text-align:center; font-size:20pt; font-weight:700; letter-spacing:2px; }
 .mt-page.announce.rc-page > .rc-org { font-size:28pt; }
 .mt-page .indent { padding-left:2.2em; }
+.mt-page.minutes { font-size:10pt; line-height:1.5; }
+.mt-page.minutes h1 { font-size:17pt; margin-bottom:4mm; }
+.mt-page.minutes h2 { font-size:11.5pt; margin:4mm 0 1.5mm; }
+.mt-page.minutes h3 { font-size:10.5pt; margin:3mm 0 1mm; }
+.mt-page.minutes p { margin-bottom:1.5mm; }
+.mt-page.minutes table.f { margin:1mm 0 2mm; }
+.mt-page.minutes table.f th, .mt-page.minutes table.f td { padding:1mm 2mm; }
+.mt-page.minutes .note { font-size:9pt; }
+.mt-page.minutes .sign-area { margin-top:5mm; }
+.mt-page.minutes .sign-area .date { margin-bottom:3mm; }
+.mt-page.minutes .sign-area p { margin-bottom:2.5mm; }
 @page mtdoc { size:A4; margin:0; }
 @media print {
   .mt-page { page:mtdoc; box-shadow:none; margin:0; width:auto; min-height:0; padding:15mm 16mm; page-break-after:always; break-after:page; }
@@ -479,8 +490,13 @@ function Minutes({ m }: { m: Meeting }) {
   const t = totals(m);
   const at = attendance(m);
   const mm = m.minutes;
+  // 출력해서 손으로 채울 수 있게 0은 비워 둔다
+  const n0 = (n: number, unit = "") => (n ? `${n}${unit}` : "");
+  const a0 = (n: number) => (n ? fmtNum(n) : "");
+  const p0 = (a: number, b: number) => (a && b ? pct(a, b) : "");
+  const both = (x: string, y: string) => `${x} / ${y}`;
   return (
-    <Page>
+    <Page className="minutes">
       <h1>{meetingTitle(m)} 의사록</h1>
       <table className="f">
         <tbody>
@@ -494,8 +510,8 @@ function Minutes({ m }: { m: Meeting }) {
       <table className="f grid">
         <thead><tr><th>구분</th><th>전체</th><th>직접 참석</th><th>위임</th><th>서면결의</th><th>합계</th></tr></thead>
         <tbody>
-          <tr><td>구분소유자 수</td><td>{t.heads || ""}명</td><td>{at.present.heads}명</td><td>{at.proxy.heads}명</td><td>{at.written.heads}명</td><td>{at.all.heads}명 ({pct(at.all.heads, t.heads)})</td></tr>
-          <tr><td>의결권(㎡)</td><td>{t.area ? fmtNum(t.area) : ""}</td><td>{fmtNum(at.present.area)}</td><td>{fmtNum(at.proxy.area)}</td><td>{fmtNum(at.written.area)}</td><td>{fmtNum(at.all.area)} ({pct(at.all.area, t.area)})</td></tr>
+          <tr style={{ height: "7.5mm" }}><td>구분소유자 수(명)</td><td>{n0(t.heads)}</td><td>{n0(at.present.heads)}</td><td>{n0(at.proxy.heads)}</td><td>{n0(at.written.heads)}</td><td>{n0(at.all.heads)}{at.all.heads && t.heads ? ` (${pct(at.all.heads, t.heads)})` : ""}</td></tr>
+          <tr style={{ height: "7.5mm" }}><td>의결권(㎡)</td><td>{a0(t.area)}</td><td>{a0(at.present.area)}</td><td>{a0(at.proxy.area)}</td><td>{a0(at.written.area)}</td><td>{a0(at.all.area)}{at.all.area && t.area ? ` (${pct(at.all.area, t.area)})` : ""}</td></tr>
         </tbody>
       </table>
       <p>
@@ -514,11 +530,11 @@ function Minutes({ m }: { m: Meeting }) {
               <thead><tr><th>구분</th><th>직접 참석</th><th>위임</th><th>서면결의</th><th>계(명)</th><th>의결권(㎡)</th><th>전체 대비</th></tr></thead>
               <tbody>
                 {(["yes", "no", "abstain"] as const).map((v) => (
-                  <tr key={v}>
+                  <tr key={v} style={{ height: "7.5mm" }}>
                     <td>{v === "yes" ? "찬성" : v === "no" ? "반대" : "기권"}</td>
-                    <td>{bm.present[v]}</td><td>{bm.proxy[v]}</td><td>{bm.written[v]}</td>
-                    <td>{r.y[v].heads}</td><td className="r">{fmtNum(r.y[v].area)}</td>
-                    <td>{pct(r.y[v].heads, t.heads)} / {pct(r.y[v].area, t.area)}</td>
+                    <td>{n0(bm.present[v])}</td><td>{n0(bm.proxy[v])}</td><td>{n0(bm.written[v])}</td>
+                    <td>{n0(r.y[v].heads)}</td><td className="r">{a0(r.y[v].area)}</td>
+                    <td>{both(p0(r.y[v].heads, t.heads), p0(r.y[v].area, t.area))}</td>
                   </tr>
                 ))}
               </tbody>
@@ -528,7 +544,7 @@ function Minutes({ m }: { m: Meeting }) {
         );
       })}
       {mm.other && (<><h2>3. 기타</h2><p className="pre">{mm.other}</p></>)}
-      <p style={{ marginTop: "4mm" }}>
+      <p style={{ marginTop: "3mm" }}>
         의장은 회의 목적사항을 모두 마쳤으므로 {mm.closeTime ? fmtTime(mm.closeTime) : "　　"}에 폐회를 선언하였다. 위 의사의 경과와 결과를 명확히 하기 위하여 이 의사록을 작성하고
         의장과 출석한 구분소유자 2인이 다음과 같이 서명 또는 날인한다.
       </p>
