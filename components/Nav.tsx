@@ -15,6 +15,8 @@ export default function Nav() {
       <Link href="/expense">경비내역서</Link>
       <Link href="/meeting">총회 준비</Link>
       <Link href="/records">집합건물 회의관리</Link>
+      <Link href="/owners">소유주 명부</Link>
+      <Link href="/residents">입주자 카드</Link>
       <Link href="/collection">미납 법적조치</Link>
     </nav>
   );

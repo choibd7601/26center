@@ -25,6 +25,14 @@ export default function Home() {
           <h2>⑤ 집합건물 회의관리</h2>
           <p className="muted">관리단집회·관리위원회 회의별 의사록·참석자 명부·결과 공고문·이행 점검표·서류 보관 표지 작성 · 서버 저장 · 회의 목록 관리</p>
         </Link>
+        <Link className="card link" href="/owners">
+          <h2>소유주 명부</h2>
+          <p className="muted">호실별 소유주·연락처·주소·공유자·면적 · 엑셀 붙여넣기 벌크 입력 · 총회 준비 명부에서 가져오기 · 엑셀 저장</p>
+        </Link>
+        <Link className="card link" href="/residents">
+          <h2>입주자 카드</h2>
+          <p className="muted">호실별 입주자 카드 · 연락처·전입/전출일·할인 세대 · 소유주 함께 보기 · 표로 편집(할인 기간·증빙)</p>
+        </Link>
         <Link className="card link" href="/collection">
           <h2>⑥ 미납 법적조치</h2>
           <p className="muted">호실별 미납 사건 카드 · 전기차단·내용증명·지급명령·경매 관리대장 · 기한 알림 · 세대 명부(전입·전출·할인 세대) · 엑셀 저장(연락처 가리기)</p>
