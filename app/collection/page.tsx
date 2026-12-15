@@ -5,6 +5,17 @@ import "./collection.css";
 import { loadData, loadList, queueSave, type SyncStatus } from "@/lib/store";
 import SyncBadge from "@/components/SyncBadge";
 import type { Meeting } from "@/lib/meeting";
+import CaseSummary from "@/components/collection/CaseSummary";
+import {
+  createShare,
+  deleteAttachment,
+  downloadAttachment,
+  fetchShares,
+  patchShare,
+  shareUrl,
+  uploadAttachment,
+  type ShareInfo,
+} from "@/lib/shareClient";
 import {
   FIELDS,
   LEDGERS,
@@ -14,6 +25,7 @@ import {
   byUnit,
   emptyResident,
   emptyRow,
+  fmtSize,
   inLedger,
   isCurrent,
   ledgerGrid,
@@ -30,6 +42,7 @@ import {
   seedRoster,
   today,
   won,
+  type Attachment,
   type Case,
   type Field,
   type LedgerKey,
@@ -40,7 +53,7 @@ import {
 } from "@/lib/collection";
 
 const keyOf = (id: string) => `cases:${id}`;
-type View = "dash" | LedgerKey | "all" | "roster";
+type View = "dash" | LedgerKey | "all" | "share" | "roster";
 const VIEW_LABEL: Record<View, string> = {
   dash: "현황판",
   cutoff: "전기차단",
@@ -48,6 +61,7 @@ const VIEW_LABEL: Record<View, string> = {
   order: "지급명령",
   auction: "경매",
   all: "전체 사건",
+  share: "변호사 공유",
   roster: "세대 명부·할인",
 };
 
@@ -192,7 +206,7 @@ function Main({ view, setView, go, who }: { view: View; setView: (v: View) => vo
     const sheets =
       view === "all" || view === "dash"
         ? LEDGERS.map((k) => ({ name: LEDGER_TITLE[k], grid: ledgerGrid(list, k, { mask }) }))
-        : view === "roster"
+        : view === "roster" || view === "share"
           ? []
           : [{ name: LEDGER_TITLE[view], grid: ledgerGrid(list, view, { mask }) }];
     if (!sheets.length) return;
@@ -214,6 +228,8 @@ function Main({ view, setView, go, who }: { view: View; setView: (v: View) => vo
 
       {view === "roster" ? (
         <RosterView />
+      ) : view === "share" ? (
+        cases == null ? <p className="muted">불러오는 중…</p> : <ShareTab cases={live} who={who} />
       ) : (
         <>
           <div className="row toolbar no-print">
@@ -415,8 +431,11 @@ function CaseEditor({ id, init, go, who }: { id: string; init?: Case; go: (o: { 
   const [owners, setOwners] = useState<Meeting["owners"]>([]);
   const [residents, setResidents] = useState<Resident[]>([]);
   const [fillMsg, setFillMsg] = useState("");
+  const [summary, setSummary] = useState(false);
   const skipSave = useRef(true);
   const initRef = useRef(init);
+  const latest = useRef<Case | null>(null);
+  latest.current = c;
 
   useEffect(() => {
     let alive = true;
@@ -536,8 +555,13 @@ function CaseEditor({ id, init, go, who }: { id: string; init?: Case; go: (o: { 
         ) : (
           <button className="ghost danger" onClick={() => confirm("이 사건을 휴지통으로 옮길까요?") && log({ deleted: true }, "휴지통으로 이동")}>휴지통으로</button>
         )}
-        <button className="ghost" onClick={() => window.print()}>사건 인쇄</button>
+        <button className="ghost" onClick={() => setSummary(!summary)}>{summary ? "편집 화면으로" : "사건 요약서"}</button>
+        <button className="ghost" onClick={() => window.print()}>{summary ? "요약서 인쇄" : "사건 인쇄"}</button>
       </div>
+      {summary ? (
+        <CaseSummary c={c} onDownload={async (a) => { const e = await downloadAttachment(a); if (e) alert(e); }} />
+      ) : (
+      <>
 
       <div className="card">
         <h2>
@@ -627,10 +651,20 @@ function CaseEditor({ id, init, go, who }: { id: string; init?: Case; go: (o: { 
       <div className="card cl-sec">
         <h2>메모</h2>
         <div className="cl-form">
-          <F label="변호사 의견·진행 메모" wide><textarea value={c.lawyerNote} onChange={(e) => set({ lawyerNote: e.target.value })} /></F>
+          <F label="관리단 메모 (변호사 공유 링크에 보임)" wide><textarea value={c.lawyerNote} onChange={(e) => set({ lawyerNote: e.target.value })} /></F>
           <F label="내부 메모 (변호사 공유 제외)" wide><textarea value={c.memo} onChange={(e) => set({ memo: e.target.value })} /></F>
         </div>
       </div>
+
+      <CaseFiles
+        c={c}
+        who={who}
+        current={() => latest.current?.attachments ?? []}
+        onChange={(attachments, text) =>
+          setC((prev) => (prev ? { ...prev, attachments, history: text ? [...prev.history, { at: new Date().toISOString(), who, text }] : prev.history } : prev))
+        }
+      />
+      <CaseShares c={c} who={who} />
 
       <div className="card cl-sec">
         <h2>처리 이력</h2>
@@ -648,6 +682,8 @@ function CaseEditor({ id, init, go, who }: { id: string; init?: Case; go: (o: { 
           </ul>
         )}
       </div>
+      </>
+      )}
     </>
   );
 }
@@ -915,5 +951,325 @@ function RosterView() {
         </div>
       </div>
     </>
+  );
+}
+
+/* ================= 변호사 공유 ================= */
+
+type ShareState = "ok" | "expired" | "revoked" | "locked";
+const SHARE_STATE: Record<ShareState, string> = { ok: "열람 가능", expired: "기간 만료", revoked: "회수함", locked: "코드 오류로 잠김" };
+function shareState(s: ShareInfo): ShareState {
+  if (s.revoked) return "revoked";
+  if (s.fails >= 10) return "locked";
+  if (s.expires < today()) return "expired";
+  return "ok";
+}
+async function copy(text: string) {
+  try {
+    await navigator.clipboard.writeText(text);
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+/** 새 공유 링크 만들기. 만든 직후 한 번만 열람코드를 보여 준다. */
+function NewShare({ cases, preselect, who, onDone }: { cases: Case[]; preselect?: string[]; who: string; onDone: () => void }) {
+  const [label, setLabel] = useState("");
+  const [ids, setIds] = useState<string[]>(preselect ?? []);
+  const [days, setDays] = useState(90);
+  const [mask, setMask] = useState(true);
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState("");
+  const [made, setMade] = useState<{ url: string; code: string; expires: string } | null>(null);
+  const [copied, setCopied] = useState("");
+  const options = cases.filter((c) => c.stage !== "closed").sort(byUnit);
+
+  async function submit() {
+    setBusy(true);
+    setError("");
+    const r = await createShare({ label, caseIds: ids, days, mask, who });
+    setBusy(false);
+    if ("error" in r && r.error) return setError(r.error);
+    if ("share" in r && r.share) {
+      setMade({ url: shareUrl(r.share.token), code: r.code, expires: r.share.expires });
+      onDone();
+    }
+  }
+
+  if (made)
+    return (
+      <div className="cl-secret">
+        <p style={{ marginTop: 0 }}><b>공유 링크를 만들었습니다.</b> 열람코드는 지금만 보입니다. 링크와 코드를 <b>서로 다른 방법</b>으로 보내세요 (예: 링크는 이메일, 코드는 문자).</p>
+        <div className="row">
+          <span className="small">링크</span> <code>{made.url}</code>
+          <button className="ghost small" onClick={async () => setCopied((await copy(made.url)) ? "링크를 복사했습니다." : "복사하지 못했습니다. 직접 선택해 복사하세요.")}>복사</button>
+        </div>
+        <div className="row">
+          <span className="small">열람코드</span> <code>{made.code}</code>
+          <button className="ghost small" onClick={async () => setCopied((await copy(made.code)) ? "열람코드를 복사했습니다." : "복사하지 못했습니다. 직접 선택해 복사하세요.")}>복사</button>
+        </div>
+        <p className="small muted" style={{ marginBottom: 0 }}>{made.expires}까지 열람할 수 있습니다. {copied}</p>
+      </div>
+    );
+
+  return (
+    <div className="cl-share-new">
+      <div className="cl-form">
+        <F label="받는 사람 (예: 법무법인 ○○ 김변호사)"><input value={label} onChange={(e) => setLabel(e.target.value)} /></F>
+        <F label="열람 기간">
+          <select value={days} onChange={(e) => setDays(Number(e.target.value))}>
+            {[30, 60, 90, 180, 365].map((d) => <option key={d} value={d}>{d}일</option>)}
+          </select>
+        </F>
+        <F label="연락처">
+          <select value={mask ? "1" : "0"} onChange={(e) => setMask(e.target.value === "1")}>
+            <option value="1">가리기 (010-****-1234)</option>
+            <option value="0">그대로 보여 주기</option>
+          </select>
+        </F>
+        {!preselect && (
+          <div className="f wide">
+            <span className="small muted" style={{ fontWeight: 600 }}>공유할 사건 ({ids.length}건 선택)</span>
+            <div className="cl-caselist">
+              {options.length === 0 && <span className="muted small">진행 중인 사건이 없습니다.</span>}
+              {options.map((c) => (
+                <label key={c.id}>
+                  <input type="checkbox" checked={ids.includes(c.id)} onChange={(e) => setIds(e.target.checked ? [...ids, c.id] : ids.filter((x) => x !== c.id))} />
+                  {c.unit}호 {c.owner} · {STAGE_LABEL[c.stage]} · {money(c.amount)}원
+                </label>
+              ))}
+            </div>
+          </div>
+        )}
+      </div>
+      <div className="row">
+        <button disabled={busy || !ids.length} onClick={submit}>{busy ? "만드는 중…" : "공유 링크 만들기"}</button>
+        {error && <span className="error small">{error}</span>}
+      </div>
+      <p className="muted small" style={{ margin: 0 }}>변호사는 고른 사건만 읽기 전용으로 봅니다. 내부 메모, 작성자 이름, 공유하지 않은 첨부, 세대 명부(할인 정보)는 보이지 않습니다. 사건을 종결하면 그 사건은 링크에서 빠집니다.</p>
+    </div>
+  );
+}
+
+function ShareRow({ s, cases, onChange }: { s: ShareInfo; cases: Case[]; onChange: () => void }) {
+  const [open, setOpen] = useState(false);
+  const [msg, setMsg] = useState("");
+  const [newCode, setNewCode] = useState("");
+  const st = shareState(s);
+  const unitOf = (id: string) => cases.find((c) => c.id === id)?.unit ?? "(삭제됨)";
+  async function act(action: "revoke" | "extend" | "newCode") {
+    if (action === "revoke" && !confirm("이 링크를 회수할까요? 변호사가 더 이상 열 수 없습니다.")) return;
+    const r = await patchShare(s.token, action, 30);
+    if ("error" in r && r.error) return setMsg(r.error);
+    if ("code" in r && r.code) setNewCode(r.code);
+    setMsg(action === "revoke" ? "회수했습니다." : action === "extend" ? "오늘부터 30일로 연장했습니다." : "새 열람코드를 만들었습니다. 예전 코드는 더 이상 쓸 수 없습니다.");
+    onChange();
+  }
+  return (
+    <>
+      <tr>
+        <td>{s.label || <span className="muted">(이름 없음)</span>}<div className="muted small">{s.createdAt.slice(0, 10)} {s.createdBy}</div></td>
+        <td className="small">{s.caseIds.map(unitOf).join(", ")}</td>
+        <td className="nowrap">{s.expires}</td>
+        <td><span className={`cl-stage ${st === "ok" ? "s-closed" : "s-cutoff"}`}>{SHARE_STATE[st]}</span>{s.mask && <div className="muted small">연락처 가림</div>}</td>
+        <td className="nowrap small">
+          {s.views.length}회{s.views.length > 0 && <div className="muted">최근 {s.views.at(-1)!.at.slice(0, 16).replace("T", " ")}</div>}
+        </td>
+        <td className="small">{s.notes.length ? `${s.notes.length}건` : ""}</td>
+        <td className="no-print">
+          <div className="row" style={{ margin: 0, gap: 4 }}>
+            <button className="ghost small" onClick={() => setOpen(!open)}>{open ? "닫기" : "기록"}</button>
+            <button className="ghost small" onClick={async () => setMsg((await copy(shareUrl(s.token))) ? "링크를 복사했습니다." : shareUrl(s.token))}>링크 복사</button>
+            <button className="ghost small" onClick={() => act("extend")}>30일 연장</button>
+            <button className="ghost small" onClick={() => act("newCode")}>코드 다시 만들기</button>
+            {!s.revoked && <button className="ghost small danger" onClick={() => act("revoke")}>회수</button>}
+          </div>
+        </td>
+      </tr>
+      {(open || msg || newCode) && (
+        <tr>
+          <td colSpan={7} style={{ background: "#fafafa" }}>
+            {msg && <p className="small" style={{ margin: "4px 0" }}>{msg}</p>}
+            {newCode && <p className="small" style={{ margin: "4px 0" }}>새 열람코드: <code>{newCode}</code> (지금만 보입니다)</p>}
+            {open && (
+              <div className="grid2">
+                <div>
+                  <b className="small">열람 기록</b>
+                  <ul className="cl-hist">
+                    {s.views.length === 0 && <li className="muted">아직 열람하지 않았습니다.</li>}
+                    {[...s.views].reverse().slice(0, 50).map((v, i) => (
+                      <li key={i}><span className="t">{v.at.slice(0, 16).replace("T", " ")}</span>{v.ua.slice(0, 60)}</li>
+                    ))}
+                  </ul>
+                </div>
+                <div>
+                  <b className="small">변호사 메모</b>
+                  {s.notes.length === 0 && <p className="muted small">없음</p>}
+                  {[...s.notes].reverse().map((n, i) => (
+                    <div key={i} className="cl-note"><b>{unitOf(n.caseId)}호</b> <span className="muted small">{n.at.slice(0, 16).replace("T", " ")}</span>{"\n"}{n.text}</div>
+                  ))}
+                </div>
+              </div>
+            )}
+          </td>
+        </tr>
+      )}
+    </>
+  );
+}
+
+function ShareTab({ cases, who }: { cases: Case[]; who: string }) {
+  const [shares, setShares] = useState<ShareInfo[] | null>(null);
+  const [error, setError] = useState("");
+  const [reload, setReload] = useState(0);
+  const [adding, setAdding] = useState(false);
+  const [showOld, setShowOld] = useState(false);
+  useEffect(() => {
+    fetchShares().then((r) => {
+      if (r.error) return setError(r.error);
+      setShares(r.shares ?? []);
+    });
+  }, [reload]);
+  const list = (shares ?? []).filter((s) => showOld || shareState(s) === "ok");
+  return (
+    <>
+      <div className="row toolbar no-print">
+        <button onClick={() => setAdding(!adding)}>{adding ? "닫기" : "+ 새 공유 링크"}</button>
+        <label className="row" style={{ margin: 0, fontWeight: 400 }}>
+          <input type="checkbox" checked={showOld} onChange={(e) => setShowOld(e.target.checked)} /> 만료·회수된 링크도 보기
+        </label>
+      </div>
+      {adding && <NewShare key={reload} cases={cases} who={who} onDone={() => setReload((n) => n + 1)} />}
+      {error && <p className="warn">{error}</p>}
+      <div className="card cl-wrap" style={{ marginTop: 12 }}>
+        <table className="table cl-table">
+          <thead>
+            <tr><th>받는 사람</th><th>사건(호실)</th><th>만료일</th><th>상태</th><th>열람</th><th>변호사 메모</th><th className="no-print"></th></tr>
+          </thead>
+          <tbody>
+            {shares == null && !error && <tr><td colSpan={7} className="muted">불러오는 중…</td></tr>}
+            {shares != null && list.length === 0 && <tr><td colSpan={7} className="muted">공유 링크가 없습니다.</td></tr>}
+            {list.map((s) => <ShareRow key={s.token} s={s} cases={cases} onChange={() => setReload((n) => n + 1)} />)}
+          </tbody>
+        </table>
+      </div>
+      <p className="muted small">변호사에게는 사이트 비밀번호를 알려 주지 마세요. 공유 링크는 고른 사건만 읽기 전용으로 보여 주고, 언제든 회수할 수 있습니다.</p>
+    </>
+  );
+}
+
+/* ================= 사건 카드: 첨부·공유 ================= */
+
+function CaseFiles({ c, who, onChange, current }: { c: Case; who: string; onChange: (attachments: Attachment[], text?: string) => void; current: () => Attachment[] }) {
+  const [busy, setBusy] = useState<string>("");
+  const [error, setError] = useState("");
+  const [stage, setStage] = useState<string>(STAGE_LABEL[c.stage]);
+  const input = useRef<HTMLInputElement>(null);
+
+  async function add(files: FileList | null) {
+    if (!files?.length) return;
+    setError("");
+    for (const f of Array.from(files)) {
+      if (f.size > 50 * 1024 * 1024) {
+        setError(`${f.name}: 50MB보다 큰 파일은 올릴 수 없습니다.`);
+        continue;
+      }
+      try {
+        setBusy(`${f.name} 올리는 중…`);
+        const r = await uploadAttachment(c.id, f, (p) => setBusy(`${f.name} 올리는 중… ${Math.round(p)}%`));
+        const a: Attachment = { id: makeId(), name: f.name, path: r.path, size: f.size, type: r.type, stage, at: new Date().toISOString(), who, shared: true };
+        onChange([...current(), a], `첨부 추가: ${f.name}`);
+      } catch (e) {
+        const m = (e as Error).message || "";
+        setError(/Blob|503|not-configured|저장소/.test(m) ? "첨부파일 저장소(Vercel Blob)가 연결되지 않았습니다. Vercel > Storage 에서 Blob 을 이 프로젝트에 연결해야 합니다." : `${f.name}: 올리지 못했습니다. ${m}`);
+      }
+    }
+    setBusy("");
+    if (input.current) input.current.value = "";
+  }
+
+  async function remove(a: Attachment) {
+    if (!confirm(`${a.name} 파일을 지울까요? 되돌릴 수 없습니다.`)) return;
+    const e = await deleteAttachment(a.path);
+    if (e && !/찾을 수/.test(e)) return setError(e);
+    onChange(current().filter((x) => x.id !== a.id), `첨부 삭제: ${a.name}`);
+  }
+
+  return (
+    <div className="card cl-sec">
+      <h2>
+        <span>첨부파일</span>
+        <span className="row no-print" style={{ margin: 0 }}>
+          <select className="cl-in" style={{ width: "auto" }} value={stage} onChange={(e) => setStage(e.target.value)}>
+            {["전기차단", "내용증명", "지급명령", "경매", "기타"].map((s) => <option key={s}>{s}</option>)}
+          </select>
+          <button className="ghost small" disabled={!!busy} onClick={() => input.current?.click()}>+ 파일 올리기</button>
+          <input ref={input} type="file" multiple hidden onChange={(e) => add(e.target.files)} />
+        </span>
+      </h2>
+      {busy && <p className="small muted">{busy}</p>}
+      {error && <p className="error small">{error}</p>}
+      {c.attachments.length === 0 ? (
+        <p className="muted small">고지문 사진, 내용증명 사본·영수증, 결정문 등을 올려 두세요. (파일당 50MB까지)</p>
+      ) : (
+        <ul className="cl-files">
+          {c.attachments.map((a) => (
+            <li key={a.id}>
+              <a onClick={async () => { const e = await downloadAttachment(a); if (e) setError(e); }}>{a.name}</a>
+              <span className="muted small">{a.stage} · {fmtSize(a.size)} · {a.at.slice(0, 10)} {a.who}</span>
+              <label className="row small no-print" style={{ margin: 0, fontWeight: 400 }}>
+                <input type="checkbox" checked={a.shared} onChange={(e) => onChange(current().map((x) => (x.id === a.id ? { ...x, shared: e.target.checked } : x)), `첨부 ${a.name}: 변호사 공유 ${e.target.checked ? "켬" : "끔"}`)} />
+                변호사 공유
+              </label>
+              <button className="ghost small danger no-print" onClick={() => remove(a)}>삭제</button>
+            </li>
+          ))}
+        </ul>
+      )}
+    </div>
+  );
+}
+
+function CaseShares({ c, who }: { c: Case; who: string }) {
+  const [shares, setShares] = useState<ShareInfo[] | null>(null);
+  const [error, setError] = useState("");
+  const [adding, setAdding] = useState(false);
+  const [reload, setReload] = useState(0);
+  useEffect(() => {
+    fetchShares().then((r) => {
+      if (r.error) return setError(r.error);
+      setShares((r.shares ?? []).filter((s) => s.caseIds.includes(c.id)));
+    });
+  }, [c.id, reload]);
+  const notes = (shares ?? []).flatMap((s) => s.notes.filter((n) => n.caseId === c.id).map((n) => ({ ...n, label: s.label }))).sort((a, b) => b.at.localeCompare(a.at));
+  return (
+    <div className="card cl-sec no-print">
+      <h2>
+        <span>변호사 공유</span>
+        <button className="ghost small" onClick={() => setAdding(!adding)}>{adding ? "닫기" : "이 사건 공유 링크 만들기"}</button>
+      </h2>
+      {adding && <NewShare cases={[c]} preselect={[c.id]} who={who} onDone={() => setReload((n) => n + 1)} />}
+      {error && <p className="error small">{error}</p>}
+      {shares && shares.length === 0 && !adding && <p className="muted small">이 사건을 공유한 링크가 없습니다. 여러 사건을 한 번에 보내려면 목록의 ‘변호사 공유’ 탭을 쓰세요.</p>}
+      {shares && shares.length > 0 && (
+        <ul className="cl-hist">
+          {shares.map((s) => (
+            <li key={s.token}>
+              <b>{s.label || "(이름 없음)"}</b> · {SHARE_STATE[shareState(s)]} · {s.expires}까지 · 열람 {s.views.length}회
+              {s.views.length > 0 && ` (최근 ${s.views.at(-1)!.at.slice(0, 10)})`}
+            </li>
+          ))}
+        </ul>
+      )}
+      {notes.length > 0 && (
+        <div style={{ marginTop: 8 }}>
+          <b className="small">변호사 메모</b>
+          {notes.map((n, i) => (
+            <div key={i} className="cl-note"><span className="muted small">{n.at.slice(0, 16).replace("T", " ")} {n.label}</span>{"\n"}{n.text}</div>
+          ))}
+        </div>
+      )}
+    </div>
   );
 }

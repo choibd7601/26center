@@ -97,6 +97,8 @@ export const FIELDS: Record<LedgerKey, Field[]> = {
 
 export type Row = Record<string, string>;
 export type HistoryEntry = { at: string; who: string; text: string };
+// 첨부파일: 파일 자체는 Vercel Blob(비공개)에, 사건에는 목록만 저장
+export type Attachment = { id: string; name: string; path: string; size: number; type: string; stage: string; at: string; who: string; shared: boolean };
 
 export type Case = {
   id: string;
@@ -118,6 +120,7 @@ export type Case = {
   lawyerNote: string; // 변호사 의견·진행 메모
   memo: string;
   history: HistoryEntry[];
+  attachments: Attachment[];
   deleted: boolean;
   createdAt: string;
 };
@@ -153,6 +156,7 @@ export function newCase(id = makeId()): Case {
     lawyerNote: "",
     memo: "",
     history: [],
+    attachments: [],
     deleted: false,
     createdAt: new Date().toISOString(),
   };
@@ -178,6 +182,7 @@ export function normalizeCase(v: unknown, id: string): Case | null {
     order: c.order ? fixRow("order", c.order) : null,
     auction: c.auction ? fixRow("auction", c.auction) : null,
     history: Array.isArray(c.history) ? c.history : [],
+    attachments: Array.isArray(c.attachments) ? c.attachments : [],
     deleted: !!c.deleted,
   };
 }
@@ -368,3 +373,5 @@ function normDate(s: string) {
   const m = s.match(/^(\d{4})\s*[-./년]\s*(\d{1,2})\s*[-./월]\s*(\d{1,2})/);
   return m ? `${m[1]}-${m[2].padStart(2, "0")}-${m[3].padStart(2, "0")}` : s;
 }
+
+export const fmtSize = (n: number) => (n >= 1048576 ? `${(n / 1048576).toFixed(1)}MB` : `${Math.max(1, Math.round(n / 1024))}KB`);

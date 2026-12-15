@@ -1,6 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useRef, useState } from "react";
+import { usePathname } from "next/navigation";
 import { flushAll, getAccessCode, hasPending, setAccessCode, verifyCode } from "@/lib/store";
 
 // 입력이 없을 때 자동으로 잠그는 시간(분). Vercel 환경변수 NEXT_PUBLIC_IDLE_MINUTES 로 바꿀 수 있음.
@@ -9,6 +10,13 @@ const WARN_SEC = 60;
 const ACTIVITY = ["mousedown", "mousemove", "keydown", "scroll", "touchstart", "wheel"] as const;
 
 export default function AuthGate({ children }: { children: React.ReactNode }) {
+  // 변호사 열람 화면은 사이트 비밀번호 대신 공유 링크의 열람코드로 연다
+  const path = usePathname();
+  if (path?.startsWith("/share/")) return <>{children}</>;
+  return <Gate>{children}</Gate>;
+}
+
+function Gate({ children }: { children: React.ReactNode }) {
   const [state, setState] = useState<"checking" | "locked" | "open">("checking");
   const [everOpened, setEverOpened] = useState(false);
   const [code, setCode] = useState("");
