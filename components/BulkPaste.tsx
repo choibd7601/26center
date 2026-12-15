@@ -55,7 +55,7 @@ export default function BulkPaste({ ym, existing, categories, onApply, onClose }
       <p className="muted small">
         엑셀에서 여러 행을 복사해 아래 칸에 붙여넣으세요. 열 순서는 <b>날짜 · 거래처 · 금액 · 담당자 · 결제수단 · 내역 · 금액 · 비고 · 계정과목</b>{" "}
         또는 이 화면과 같은 <b>일자 · 사용처 · 내용 · 총금액 · 비고 · 관리비부과항목</b>을 알아봅니다. 담당자와 결제수단은 비고 칸에 들어갑니다.
-        미리보기를 확인한 뒤 [추가]를 눌러야 경비내역서에 들어갑니다.
+        날짜가 지난달이어도 지금 열어 둔 달 경비내역서에 들어갑니다. 미리보기를 확인한 뒤 [추가]를 눌러야 경비내역서에 들어갑니다.
       </p>
       <textarea
         className="bulk-input"
