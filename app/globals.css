@@ -147,3 +147,15 @@ button.small { padding: 2px 8px; font-size: 13px; }
 .session { display: flex; justify-content: flex-end; align-items: center; gap: 8px; margin-bottom: 4px; }
 .warn-idle { background: #fef3c7; color: #92400e; border-radius: 6px; padding: 2px 8px; font-size: 13px; }
 .sync.warn { color: #b91c1c; font-weight: 600; }
+
+/* 경비내역서 벌크 입력 */
+.bulk { margin-bottom: 12px; }
+.bulk-input { width: 100%; box-sizing: border-box; font-family: inherit; font-size: 13px; margin: 8px 0; tab-size: 4; white-space: pre; }
+.bulk-scroll { max-height: 420px; overflow: auto; border: 1px solid var(--line); border-radius: 6px; }
+.bulk-preview td, .bulk-preview th { font-size: 13px; padding: 4px 6px; white-space: nowrap; }
+.bulk-preview thead th { position: sticky; top: 0; }
+.bulk-preview tr.bad td { background: #fee2e2; }
+.bulk-preview tr.dup td { background: #fef3c7; }
+.bulk-preview tr.warned td { background: #f9fafb; }
+.bulk-preview tr.off td { opacity: 0.55; }
+.dup-text { color: #92400e; font-weight: 600; }

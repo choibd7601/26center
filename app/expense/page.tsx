@@ -5,6 +5,8 @@ import { fmt, parseAmount } from "@/lib/bills";
 import { loadBackups, loadData, queueSave, type Backup, type SyncStatus } from "@/lib/store";
 import SyncBadge from "@/components/SyncBadge";
 import { importSheetFile, type Imported } from "@/lib/importSheet";
+import BulkPaste from "@/components/BulkPaste";
+import type { BulkRow } from "@/lib/bulkPaste";
 
 type Row = { date: string; vendor: string; desc: string; amount: string; note: string; category: string };
 type Sheet = { periodStart: string; periodEnd: string; carryOver: string; rows: Row[] };
@@ -68,6 +70,7 @@ export default function ExpensePage() {
   const [cats, setCats] = useState<string[]>(CATEGORIES);
   const [showCats, setShowCats] = useState(false);
   const [newCat, setNewCat] = useState("");
+  const [showBulk, setShowBulk] = useState(false);
 
   const [loadFail, setLoadFail] = useState<SyncStatus | null>(null);
   const [notice, setNotice] = useState("");
@@ -246,6 +249,23 @@ export default function ExpensePage() {
     } else applyImport({ ...imp, ym: target }, sheet!);
   }
 
+  function applyBulk(added: BulkRow[], newCats: string[]) {
+    const isFilled = (r: Row) => r.desc || r.amount || r.vendor || r.date || r.note || r.category;
+    let last = sheet!.rows.length - 1;
+    while (last >= 0 && !isFilled(sheet!.rows[last])) last--;
+    const next: Sheet = {
+      ...sheet!,
+      rows: [...sheet!.rows.slice(0, last + 1), ...added.map((r) => ({ ...emptyRow(), ...r })), ...Array.from({ length: 5 }, emptyRow)],
+    };
+    if (newCats.length) saveCats([...cats, ...newCats.filter((c) => !cats.includes(c))]);
+    skipSave.current = true;
+    setSheet(next);
+    queueSave(sheetKey(ym), next, setStatus, 0, "restore");
+    setShowBulk(false);
+    const sum = added.reduce((x, r) => x + (parseAmount(r.amount) ?? 0), 0);
+    setNotice(`벌크 입력으로 ${added.length}행, 합계 ${fmt(sum)}원을 추가해 저장했습니다. 추가 전 내용은 [이전 버전]에 보관되어 있습니다.`);
+  }
+
   async function copyPrev() {
     const prev = normalize((await loadData<Sheet>(sheetKey(prevMonth(ym)))).value);
     if (!prev) {
@@ -302,6 +322,9 @@ export default function ExpensePage() {
         >
           일자순 정렬
         </button>
+        <button className="ghost" onClick={() => setShowBulk(!showBulk)}>
+          벌크 입력
+        </button>
         <button className="ghost" onClick={() => setShowCats(!showCats)}>
           부과항목 관리
         </button>
@@ -334,6 +357,9 @@ export default function ExpensePage() {
       </div>
 
       {notice && <p className="warn no-print">{notice}</p>}
+      {showBulk && (
+        <BulkPaste ym={ym} existing={sheet.rows} categories={cats} onApply={applyBulk} onClose={() => setShowBulk(false)} />
+      )}
       {showBackups && (
         <section className="card no-print backups">
           <div className="row">
