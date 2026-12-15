@@ -1,0 +1,61 @@
+/* 미납 법적조치 */
+.cl-tabs { display: flex; gap: 4px; flex-wrap: wrap; border-bottom: 1px solid var(--line); margin: 12px 0 16px; }
+.cl-tabs button { background: none; color: var(--text); border: none; border-bottom: 3px solid transparent; border-radius: 0; padding: 8px 12px; }
+.cl-tabs button.on { border-bottom-color: var(--accent); color: var(--accent); font-weight: 700; }
+.cl-tabs .cnt { font-size: 12px; color: var(--muted); margin-left: 4px; }
+.cl-table { font-size: 14px; }
+.cl-table td { vertical-align: top; }
+.cl-table tr.click { cursor: pointer; }
+.cl-table tr.click:hover td { background: var(--accent-weak); }
+.cl-table .nowrap { white-space: nowrap; }
+.cl-wrap { overflow-x: auto; }
+.cl-stage { display: inline-block; font-size: 12px; font-weight: 600; padding: 1px 8px; border-radius: 10px; background: #e5e7eb; white-space: nowrap; }
+.cl-stage.s-cutoff { background: #fee2e2; color: #7f1d1d; }
+.cl-stage.s-certified { background: #fef3c7; color: #78350f; }
+.cl-stage.s-order { background: #dbeafe; color: #1e3a8a; }
+.cl-stage.s-auction { background: #ede9fe; color: #4c1d95; }
+.cl-stage.s-closed { background: #dcfce7; color: #14532d; }
+.cl-steps { display: flex; gap: 6px; align-items: center; flex-wrap: wrap; margin: 4px 0 12px; }
+.cl-steps .step { padding: 4px 12px; border-radius: 16px; border: 1px solid var(--line); font-size: 14px; background: #fff; color: var(--muted); }
+.cl-steps .step.done { color: var(--text); }
+.cl-steps .step.on { border-color: var(--accent); background: var(--accent-weak); color: var(--accent); font-weight: 700; }
+.cl-steps .arrow { color: var(--muted); }
+.cl-form { display: grid; grid-template-columns: repeat(auto-fill, minmax(220px, 1fr)); gap: 10px 16px; }
+.cl-form .f { display: flex; flex-direction: column; gap: 3px; }
+.cl-form .f.wide { grid-column: 1 / -1; }
+.cl-form .f span { font-size: 13px; font-weight: 600; color: var(--muted); }
+.cl-form input, .cl-form select, .cl-form textarea, .cl-in { font: inherit; padding: 6px 8px; border: 1px solid var(--line); border-radius: 6px; background: #fff; color: var(--text); width: 100%; }
+.cl-form textarea { min-height: 60px; resize: vertical; }
+.cl-sec { margin-top: 16px; }
+.cl-sec h2 { display: flex; align-items: center; gap: 8px; justify-content: space-between; flex-wrap: wrap; }
+.cl-sub { border-top: 1px dashed var(--line); padding-top: 12px; margin-top: 12px; }
+.cl-alerts { list-style: none; padding: 0; margin: 0; }
+.cl-alerts li { padding: 6px 8px; border-bottom: 1px solid #eee; display: flex; gap: 10px; align-items: baseline; flex-wrap: wrap; }
+.cl-alerts li.due { background: #fef2f2; }
+.cl-alerts .d { font-variant-numeric: tabular-nums; min-width: 92px; font-weight: 600; }
+.cl-alerts a { cursor: pointer; text-decoration: underline; }
+.cl-hist { list-style: none; padding: 0; margin: 0; font-size: 13px; }
+.cl-hist li { padding: 3px 0; border-bottom: 1px solid #f1f1f1; }
+.cl-hist .t { color: var(--muted); margin-right: 8px; font-variant-numeric: tabular-nums; }
+.cl-roster td input, .cl-roster td select { width: 100%; min-width: 80px; font: inherit; font-size: 13px; padding: 4px 6px; border: 1px solid transparent; border-radius: 4px; background: transparent; }
+.cl-roster td input:focus, .cl-roster td select:focus { border-color: var(--accent); background: #fff; outline: none; }
+.cl-roster td { padding: 2px 4px; }
+.cl-roster tr.gone td { color: var(--muted); background: #f9fafb; }
+.cl-roster tr.disc td:first-child { box-shadow: inset 3px 0 0 #f59e0b; }
+.cl-roster input.unit { min-width: 64px; width: 64px; }
+.cl-who input { width: 110px; padding: 3px 6px; font-size: 13px; }
+.cl-print-title { display: none; }
+textarea.cl-paste { width: 100%; min-height: 110px; font: inherit; font-size: 13px; padding: 8px; border: 1px solid var(--line); border-radius: 6px; }
+@media print {
+  .cl-print-title { display: block; font-size: 18px; font-weight: 700; margin-bottom: 8px; }
+  .cl-table { font-size: 10px; }
+  .cl-table th, .cl-table td { border: 1px solid #999; padding: 3px 4px; }
+  .cl-wrap { overflow: visible; }
+  @page { size: A4 landscape; margin: 10mm; }
+}
+.cl .stat .value { font-size: 19px; }
+.cl-roster td input[type="date"] { min-width: 130px; }
+.cl-roster td input[type="month"] { min-width: 120px; }
+.cl-roster td select { min-width: 118px; }
+.cl-roster td input.name { min-width: 90px; }
+.cl-roster td input.phone { min-width: 120px; }
