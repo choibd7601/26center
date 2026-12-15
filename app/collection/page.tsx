@@ -6,6 +6,7 @@ import { loadData, loadList, queueSave, type SyncStatus } from "@/lib/store";
 import SyncBadge from "@/components/SyncBadge";
 import type { Meeting } from "@/lib/meeting";
 import { OwnerView, RosterView } from "@/components/collection/Registry";
+import CutoffImport from "@/components/collection/CutoffImport";
 import { saveXlsx } from "@/lib/xlsx";
 import CaseSummary from "@/components/collection/CaseSummary";
 import { OWNER_FIELD_LABEL, applyOwners, fmtPhone, parseOwners, type OwnerLine } from "@/lib/ownerPaste";
@@ -152,6 +153,8 @@ function Main({ view, setView, go, who }: { view: View; setView: (v: View) => vo
   const [trash, setTrash] = useState(false);
   const [mask, setMask] = useState(true);
   const [roster, setRoster] = useState<Roster | null>(null);
+  const [importing, setImporting] = useState(false);
+  const [importMsg, setImportMsg] = useState("");
 
   useEffect(() => {
     let alive = true;
@@ -224,6 +227,7 @@ function Main({ view, setView, go, who }: { view: View; setView: (v: View) => vo
         <>
           <div className="row toolbar no-print">
             <button onClick={create}>+ 새 사건</button>
+            <button className="ghost" onClick={() => setImporting(!importing)}>전기차단 엑셀 불러오기</button>
             <input placeholder="호실·이름·전화 검색" value={q} onChange={(e) => setQ(e.target.value)} />
             <label className="row" style={{ margin: 0, fontWeight: 400 }}>
               <input type="checkbox" checked={mask} onChange={(e) => setMask(e.target.checked)} /> 연락처 가리기
@@ -233,6 +237,20 @@ function Main({ view, setView, go, who }: { view: View; setView: (v: View) => vo
             <button className="ghost" onClick={() => setTrash(!trash)}>{trash ? "휴지통 닫기" : `휴지통 (${trashCount})`}</button>
             <SyncBadge status={status} onRetry={() => setReload((n) => n + 1)} />
           </div>
+          {importMsg && <p className="small">{importMsg}</p>}
+          {importing && cases != null && (
+            <CutoffImport
+              cases={cases}
+              roster={roster}
+              who={who}
+              onClose={() => setImporting(false)}
+              onDone={(m) => {
+                setImportMsg(m);
+                setImporting(false);
+                setReload((n) => n + 1);
+              }}
+            />
+          )}
           {cases == null ? (
             <p className="muted">{status === "loading" ? "불러오는 중…" : "서버에서 사건 목록을 불러오지 못했습니다."}</p>
           ) : view === "dash" ? (
