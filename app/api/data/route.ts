@@ -4,10 +4,11 @@ import { NextResponse } from "next/server";
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
 
-// 저장 가능한 키: 월별 경비내역서, 부과항목 목록, 단가 계산 기록, 총회 준비, 회의관리(회의마다 하나)
-const KEY_RE = /^(expense:\d{4}-\d{2}|categories|history:(electric|water)|meeting:current|records:[a-z0-9]{4,40})$/;
+// 저장 가능한 키: 월별 경비내역서, 부과항목 목록, 단가 계산 기록, 총회 준비, 회의관리(회의마다 하나),
+// 미납 사건(사건마다 하나), 세대 명부
+const KEY_RE = /^(expense:\d{4}-\d{2}|categories|history:(electric|water)|meeting:current|records:[a-z0-9]{4,40}|cases:[a-z0-9]{4,40}|roster)$/;
 // 목록으로 한꺼번에 읽을 수 있는 키 묶음
-const LIST_RE = /^records$/;
+const LIST_RE = /^(records|cases)$/;
 const PREFIX = "26center:";
 const BACKUP_PREFIX = "26center:backup:";
 const BACKUP_KEEP = 200; // 키마다 보관할 백업 수
