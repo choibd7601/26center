@@ -297,7 +297,21 @@ export type Resident = {
   discountAmount: string; // 월 할인액
   note: string;
 };
-export type Roster = { residents: Resident[]; discountTypes: string[] };
+export type OwnerEntry = {
+  id: string;
+  unit: string;
+  name: string; // 소유주(공유 시 대표자)
+  phone: string;
+  address: string; // 송달 주소
+  coOwners: string; // 다른 공유자
+  area: string; // 전유면적(㎡)
+  note: string;
+};
+export type Roster = { owners: OwnerEntry[]; residents: Resident[]; discountTypes: string[] };
+
+export const emptyOwner = (unit = ""): OwnerEntry => ({ id: makeId(), unit, name: "", phone: "", address: "", coOwners: "", area: "", note: "" });
+/** 호실 표기 맞추기: " 1107호 " → "1107" */
+export const normUnit = (u: string) => u.trim().replace(/\s+/g, "").replace(/호$/, "");
 
 export const DEFAULT_DISCOUNTS = ["기초주거할인", "기초수급할인", "장애할인"];
 
@@ -326,13 +340,14 @@ export function seedRoster(): Roster {
     ["1416", "기초수급할인"],
     ["1511", "장애할인"],
   ];
-  return { residents: seed.map(([u, d]) => emptyResident(u, d)), discountTypes: [...DEFAULT_DISCOUNTS] };
+  return { owners: [], residents: seed.map(([u, d]) => emptyResident(u, d)), discountTypes: [...DEFAULT_DISCOUNTS] };
 }
 
 export function normalizeRoster(v: unknown): Roster | null {
   if (!v || typeof v !== "object") return null;
   const r = v as Partial<Roster>;
   return {
+    owners: Array.isArray(r.owners) ? r.owners.map((x) => ({ ...emptyOwner(), ...x })) : [],
     residents: Array.isArray(r.residents) ? r.residents.map((x) => ({ ...emptyResident(), ...x })) : [],
     discountTypes: Array.isArray(r.discountTypes) && r.discountTypes.length ? r.discountTypes : [...DEFAULT_DISCOUNTS],
   };
