@@ -6,7 +6,7 @@ import "@/app/collection/collection.css";
 import { loadData, queueSave, type SyncStatus } from "@/lib/store";
 import SyncBadge from "@/components/SyncBadge";
 import type { Meeting } from "@/lib/meeting";
-import { saveXlsx } from "@/lib/xlsx";
+import { readXlsx, rowsToTsv, saveXlsx } from "@/lib/xlsx";
 import { OWNER_FIELD_LABEL, applyOwners, fmtPhone, parseOwners, type OwnerLine } from "@/lib/ownerPaste";
 import {
   byUnit,
@@ -240,6 +240,7 @@ export function RosterView() {
 
 function OwnerBulk({ roster, onApply, onClose }: { roster: Roster; onApply: (r: Roster, msg: string) => void; onClose: () => void }) {
   const [text, setText] = useState("");
+  const [fileMsg, setFileMsg] = useState("");
   const [excluded, setExcluded] = useState<Set<number>>(new Set());
   const parsed = useMemo(() => parseOwners(text, roster.owners.map((o) => o.unit)), [text, roster.owners]);
   const ok = (l: OwnerLine) => !l.errors.length && !excluded.has(l.line);
@@ -269,6 +270,33 @@ function OwnerBulk({ roster, onApply, onClose }: { roster: Roster; onApply: (r: 
         엑셀에서 여러 행을 복사해 붙여넣으세요. 첫 줄에 <b>호실 · 소유주 · 연락처 · 주소 · 입주자</b> 같은 제목이 있으면 제목을 보고 칸을 맞춥니다.
         제목이 없으면 <b>호실 · 소유주 · 연락처 · 주소 · 입주자 · 입주자 연락처 · 비고</b> 순서로 읽습니다. 같은 호실이 이미 있으면 채운 칸만 바꾸고, 입주자는 세대 명부에 들어갑니다.
       </p>
+      <div className="row">
+        <label className="small" style={{ margin: 0 }}>
+          엑셀 파일로 불러오기{" "}
+          <input
+            type="file"
+            accept=".xlsx,.xls,.csv"
+            onChange={async (e) => {
+              const f = e.target.files?.[0];
+              if (!f) return;
+              try {
+                const sheets = await readXlsx(f);
+                // 제목 줄을 알아보는 시트 중 행이 가장 많은 것
+                const best = sheets
+                  .map((sh) => ({ sh, n: parseOwners(rowsToTsv(sh.rows), []) }))
+                  .sort((a, b) => Number(!!b.n.header) - Number(!!a.n.header) || b.n.lines.length - a.n.lines.length)[0];
+                setFileMsg(best ? `${f.name} · ${best.sh.name} 시트를 읽었습니다. 주민등록번호·순번·등록일 같은 열은 읽지 않습니다.` : "");
+                setText(best ? rowsToTsv(best.sh.rows) : "");
+                setExcluded(new Set());
+              } catch {
+                setFileMsg("엑셀 파일을 읽지 못했습니다.");
+              }
+              e.target.value = "";
+            }}
+          />
+        </label>
+        {fileMsg && <span className="small muted">{fileMsg}</span>}
+      </div>
       <textarea
         className="cl-paste"
         value={text}

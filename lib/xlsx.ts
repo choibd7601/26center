@@ -20,3 +20,18 @@ export async function saveXlsx(name: string, sheets: { name: string; grid: strin
     a.remove();
   }, 1000);
 }
+
+/** 엑셀·CSV 파일을 시트별 표(글자)로 읽는다. 날짜·숫자는 엑셀에 보이는 그대로. */
+export async function readXlsx(file: File): Promise<{ name: string; rows: string[][] }[]> {
+  const XLSX = await import("xlsx");
+  const wb = XLSX.read(await file.arrayBuffer(), { type: "array" });
+  return wb.SheetNames.map((name) => ({
+    name,
+    rows: (XLSX.utils.sheet_to_json(wb.Sheets[name], { header: 1, defval: "", raw: false, blankrows: false }) as unknown[][]).map((r) =>
+      r.map((v) => String(v ?? "").replace(/[\t\r\n]+/g, " ").trim()),
+    ),
+  }));
+}
+
+/** 시트 표 → 탭으로 구분한 글 (붙여넣기 칸에 그대로 넣을 수 있게) */
+export const rowsToTsv = (rows: string[][]) => rows.map((r) => r.join("\t")).join("\n");

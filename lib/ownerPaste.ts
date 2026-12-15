@@ -18,8 +18,9 @@ export const OWNER_FIELD_LABEL: Record<OwnerField, string> = {
 };
 const DEFAULT_ORDER: OwnerField[] = ["unit", "name", "phone", "address", "tenant", "tenantPhone", "note"];
 
-// 제목 글자 → 칸 (먼저 맞는 것)
-const HEADER: [RegExp, OwnerField][] = [
+// 제목 글자 → 칸 (먼저 맞는 것). null 이면 그 열은 읽지 않는다(주민등록번호·순번 등).
+const HEADER: [RegExp, OwnerField | null][] = [
+  [/(주민|생년월일|등록번호|사업자|순번|^번호$|^no\.?$|등록일|부과)(?!.*면적)/i, null],
   [/^(호실|호수|호|동호수|세대)$/, "unit"],
   [/(입주자|임차인|사용자).*(연락|전화|휴대|핸드폰|번호)/, "tenantPhone"],
   [/(입주자|임차인|사용자|세입자)/, "tenant"],
@@ -27,9 +28,12 @@ const HEADER: [RegExp, OwnerField][] = [
   [/(공유자)/, "coOwners"],
   [/(면적|㎡|m2)/i, "area"],
   [/(주소|송달)/, "address"],
-  [/(소유|성명|이름|구분소유자|대표)/, "name"],
-  [/(비고|메모)/, "note"],
+  [/(소유|성명|이름|구분소유자|대표|상호)/, "name"],
+  [/(비고|메모|특이)/, "note"],
 ];
+
+// 이름 칸에 숫자만 있으면(순번 등) 이름으로 보지 않는다
+const NAME_FIELDS: OwnerField[] = ["name", "tenant", "coOwners"];
 
 export type OwnerRow = Record<OwnerField, string>;
 export type OwnerLine = {
@@ -40,14 +44,20 @@ export type OwnerLine = {
   exists: boolean; // 명부에 같은 호실이 이미 있음 → 갱신
   dupOf: number | null; // 붙여넣은 글 안에서 같은 호실이 앞에 있음
 };
-export type OwnerParse = { lines: OwnerLine[]; blank: number; header: OwnerField[] | null };
+export type OwnerParse = { lines: OwnerLine[]; blank: number; header: (OwnerField | null)[] | null };
 
-function headerOf(cells: string[]): OwnerField[] | null {
-  const fields = cells.map((c) => HEADER.find(([re]) => re.test(c.replace(/\s/g, "")))?.[1] ?? null);
+function headerOf(cells: string[]): (OwnerField | null)[] | null {
+  const fields = cells.map((c) => {
+    const t = c.replace(/\s/g, "");
+    if (!t) return null;
+    const hit = HEADER.find(([re]) => re.test(t));
+    return hit ? hit[1] : null; // 모르는 제목의 열은 읽지 않음
+  });
   if (!fields.includes("unit") || fields.filter(Boolean).length < 2) return null;
-  return fields.map((f) => f ?? ("note" as OwnerField));
+  return fields;
 }
 
+const DITTO = /^("|“|”|〃|''|상동|위와\s*같음|동일)$/;
 const PHONE_RE = /^0\d{1,2}-?\d{3,4}-?\d{4}$/;
 export function fmtPhone(p: string) {
   const d = p.replace(/\D/g, "");
@@ -60,7 +70,7 @@ export function fmtPhone(p: string) {
 export function parseOwners(text: string, existingUnits: string[]): OwnerParse {
   const raw = text.split(/\r?\n/);
   const have = new Set(existingUnits.map(normUnit));
-  let header: OwnerField[] | null = null;
+  let header: (OwnerField | null)[] | null = null;
   let blank = 0;
   const lines: OwnerLine[] = [];
   const seen = new Map<string, number>();
@@ -77,14 +87,29 @@ export function parseOwners(text: string, existingUnits: string[]): OwnerParse {
         return;
       }
     }
-    const order = header ?? DEFAULT_ORDER;
+    const order: (OwnerField | null)[] = header ?? DEFAULT_ORDER;
     const row = Object.fromEntries(Object.keys(OWNER_FIELD_LABEL).map((k) => [k, ""])) as OwnerRow;
     cells.forEach((c, j) => {
       const f = order[j];
       if (!f || !c) return;
+      if (NAME_FIELDS.includes(f) && /^[\d.,\s]+$/.test(c)) return;
+      if (f === "area" && /^\d+(\.\d+)?$/.test(c)) c = String(Math.round(Number(c) * 1000) / 1000);
       row[f] = row[f] ? `${row[f]} ${c}` : c;
     });
     row.unit = normUnit(row.unit);
+    // '"'·상동(위와 같음): 바로 위 줄이 같은 사람이면 그 값을 쓰고, 아니면 비워 둔다
+    const prev = lines.at(-1)?.row;
+    for (const k of ["phone", "address", "tenantPhone"] as const) {
+      if (!DITTO.test(row[k])) continue;
+      row[k] = prev && prev.name && prev.name === row.name ? prev[k] : "";
+    }
+    // 연락처 칸에 번호가 아닌 글(이름, 메모 등)이 있으면 비고로 옮긴다
+    for (const k of ["phone", "tenantPhone"] as const) {
+      if (row[k] && row[k].replace(/\D/g, "").length < 9) {
+        row.note = [row.note, `${OWNER_FIELD_LABEL[k]}: ${row[k]}`].filter(Boolean).join(" / ");
+        row[k] = "";
+      }
+    }
     if (row.phone) row.phone = fmtPhone(row.phone);
     if (row.tenantPhone) row.tenantPhone = fmtPhone(row.tenantPhone);
     const errors: string[] = [];
