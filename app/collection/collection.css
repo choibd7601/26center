@@ -84,3 +84,24 @@ textarea.cl-paste { width: 100%; min-height: 110px; font: inherit; font-size: 13
   .cs { border: none; padding: 0; margin: 0; page-break-after: always; }
   .cs-kv { font-size: 11px; }
 }
+/* 입주자 카드 */
+.rc-cards { display: grid; grid-template-columns: repeat(auto-fill, minmax(230px, 1fr)); gap: 12px; margin-top: 12px; }
+.rc-card { background: #fff; border: 1px solid var(--line); border-radius: 10px; padding: 12px; display: flex; flex-direction: column; gap: 4px; }
+.rc-card.disc { border-left: 4px solid #f59e0b; }
+.rc-card.gone { background: #f9fafb; opacity: 0.75; }
+.rc-head { display: flex; align-items: center; gap: 4px; margin-bottom: 4px; flex-wrap: wrap; }
+.rc-unit { font: inherit; font-size: 20px; font-weight: 700; width: 3.2em; border: 1px solid transparent; border-radius: 4px; padding: 0 4px; background: transparent; }
+.rc-unit:focus { border-color: var(--accent); outline: none; background: #fff; }
+.rc-suffix { font-size: 16px; font-weight: 700; margin-right: 4px; }
+.rc-badge { font-size: 12px; font-weight: 600; padding: 1px 8px; border-radius: 10px; background: #fef3c7; color: #78350f; }
+.rc-badge.gone { background: #e5e7eb; color: #374151; }
+.rc-f { display: grid; grid-template-columns: 52px 1fr; align-items: center; gap: 6px; font-weight: 400; font-size: 13px; }
+.rc-f span { color: var(--muted); }
+.rc-f input, .rc-f select { font: inherit; font-size: 13px; padding: 3px 6px; border: 1px solid #e5e7eb; border-radius: 4px; width: 100%; background: #fff; }
+.rc-owner { margin-top: 4px; border-top: 1px dashed var(--line); padding-top: 6px; }
+.reg-tabs { margin-top: 8px; }
+@media print {
+  .rc-cards { grid-template-columns: repeat(3, 1fr); gap: 6px; }
+  .rc-card { break-inside: avoid; padding: 6px; }
+  .rc-f input, .rc-f select { border: none; appearance: none; }
+}
