@@ -6,6 +6,7 @@ import { loadData, loadList, queueSave, type SyncStatus } from "@/lib/store";
 import SyncBadge from "@/components/SyncBadge";
 import type { Meeting } from "@/lib/meeting";
 import CaseSummary from "@/components/collection/CaseSummary";
+import { OWNER_FIELD_LABEL, applyOwners, fmtPhone, parseOwners, type OwnerLine } from "@/lib/ownerPaste";
 import {
   createShare,
   deleteAttachment,
@@ -35,6 +36,8 @@ import {
   newCase,
   normalizeCase,
   normalizeRoster,
+  normUnit,
+  emptyOwner,
   num,
   parseRosterPaste,
   remaining,
@@ -46,6 +49,7 @@ import {
   type Case,
   type Field,
   type LedgerKey,
+  type OwnerEntry,
   type Resident,
   type Roster,
   type Row,
@@ -53,7 +57,7 @@ import {
 } from "@/lib/collection";
 
 const keyOf = (id: string) => `cases:${id}`;
-type View = "dash" | LedgerKey | "all" | "share" | "roster";
+type View = "dash" | LedgerKey | "all" | "share" | "owners" | "roster";
 const VIEW_LABEL: Record<View, string> = {
   dash: "현황판",
   cutoff: "전기차단",
@@ -62,6 +66,7 @@ const VIEW_LABEL: Record<View, string> = {
   auction: "경매",
   all: "전체 사건",
   share: "변호사 공유",
+  owners: "소유주 명부",
   roster: "세대 명부·할인",
 };
 
@@ -206,7 +211,7 @@ function Main({ view, setView, go, who }: { view: View; setView: (v: View) => vo
     const sheets =
       view === "all" || view === "dash"
         ? LEDGERS.map((k) => ({ name: LEDGER_TITLE[k], grid: ledgerGrid(list, k, { mask }) }))
-        : view === "roster" || view === "share"
+        : view === "roster" || view === "share" || view === "owners"
           ? []
           : [{ name: LEDGER_TITLE[view], grid: ledgerGrid(list, view, { mask }) }];
     if (!sheets.length) return;
@@ -226,7 +231,9 @@ function Main({ view, setView, go, who }: { view: View; setView: (v: View) => vo
         ))}
       </div>
 
-      {view === "roster" ? (
+      {view === "owners" ? (
+        <OwnerView />
+      ) : view === "roster" ? (
         <RosterView />
       ) : view === "share" ? (
         cases == null ? <p className="muted">불러오는 중…</p> : <ShareTab cases={live} who={who} />
@@ -430,6 +437,7 @@ function CaseEditor({ id, init, go, who }: { id: string; init?: Case; go: (o: { 
   const [reload, setReload] = useState(0);
   const [owners, setOwners] = useState<Meeting["owners"]>([]);
   const [residents, setResidents] = useState<Resident[]>([]);
+  const [rosterOwners, setRosterOwners] = useState<OwnerEntry[]>([]);
   const [fillMsg, setFillMsg] = useState("");
   const [summary, setSummary] = useState(false);
   const skipSave = useRef(true);
@@ -456,7 +464,12 @@ function CaseEditor({ id, init, go, who }: { id: string; init?: Case; go: (o: { 
       } else setNotFound(true);
     });
     loadData<Meeting>("meeting:current").then(({ value }) => alive && setOwners(value?.owners ?? []));
-    loadData<Roster>("roster").then(({ value }) => alive && setResidents(normalizeRoster(value)?.residents ?? []));
+    loadData<Roster>("roster").then(({ value }) => {
+      if (!alive) return;
+      const r = normalizeRoster(value);
+      setResidents(r?.residents ?? []);
+      setRosterOwners(r?.owners ?? []);
+    });
     return () => {
       alive = false;
     };
@@ -494,12 +507,18 @@ function CaseEditor({ id, init, go, who }: { id: string; init?: Case; go: (o: { 
   const set = (patch: Partial<Case>) => setC({ ...c, ...patch });
   const log = (patch: Partial<Case>, text: string) => setC({ ...c, ...patch, history: [...c.history, entry(text)] });
 
-  function fillFromRoster() {
-    const u = c!.unit.trim().replace(/호$/, "");
-    if (!u) return setFillMsg("호실을 먼저 입력하세요.");
-    const o = owners.find((x) => x.unit.replace(/호$/, "").trim() === u);
-    const r = residents.filter((x) => x.unit.replace(/호$/, "").trim() === u && isCurrent(x)).at(-1);
-    if (!o && !r) return setFillMsg(`${u}호는 구분소유자 명부와 세대 명부에 없습니다.`);
+  function fillFromRoster(quiet = false) {
+    const u = normUnit(c!.unit);
+    if (!u) return quiet || setFillMsg("호실을 먼저 입력하세요.");
+    // 소유주: 미납 법적조치의 소유주 명부 → 없으면 총회 준비의 구분소유자 명부
+    const ro = rosterOwners.find((x) => normUnit(x.unit) === u && x.name);
+    const mo = owners.find((x) => normUnit(x.unit) === u && x.name);
+    const o = ro ?? mo;
+    const r = residents.filter((x) => normUnit(x.unit) === u && isCurrent(x) && x.name).at(-1);
+    if (!o && !r) {
+      if (!quiet) setFillMsg(`${u}호는 소유주 명부와 세대 명부에 이름이 없습니다. ‘소유주 명부’ 탭에서 먼저 입력하거나 엑셀로 붙여넣으세요.`);
+      return;
+    }
     setC({
       ...c!,
       unit: u,
@@ -509,7 +528,7 @@ function CaseEditor({ id, init, go, who }: { id: string; init?: Case; go: (o: { 
       tenant: r?.name || c!.tenant,
       tenantPhone: r?.phone || c!.tenantPhone,
     });
-    setFillMsg([o && "소유주(총회 준비 명부)", r && "입주자(세대 명부)"].filter(Boolean).join(", ") + "를 채웠습니다.");
+    setFillMsg([o && (ro ? "소유주(소유주 명부)" : "소유주(총회 준비 명부)"), r && "입주자(세대 명부)"].filter(Boolean).join(", ") + "를 채웠습니다.");
   }
 
   function addLedger(k: LedgerKey, from?: LedgerKey) {
@@ -590,9 +609,22 @@ function CaseEditor({ id, init, go, who }: { id: string; init?: Case; go: (o: { 
           </label>
         </div>
         <div className="cl-form">
-          <F label="호실"><input value={c.unit} onChange={(e) => set({ unit: e.target.value })} placeholder="예: 1107" /></F>
+          <F label="호실">
+            <input
+              value={c.unit}
+              list="cl-units"
+              onChange={(e) => set({ unit: e.target.value })}
+              onBlur={() => !c.owner && !c.tenant && fillFromRoster(true)}
+              placeholder="예: 1107"
+            />
+            <datalist id="cl-units">
+              {[...new Set([...rosterOwners, ...owners].map((o) => normUnit(o.unit)).filter(Boolean))].sort((a, b) => a.localeCompare(b, "ko", { numeric: true })).map((u) => (
+                <option key={u} value={u} />
+              ))}
+            </datalist>
+          </F>
           <div className="f" style={{ justifyContent: "flex-end" }}>
-            <button className="ghost no-print" onClick={fillFromRoster}>명부에서 불러오기</button>
+            <button className="ghost no-print" onClick={() => fillFromRoster()}>명부에서 불러오기</button>
           </div>
           <F label="소유주"><input value={c.owner} onChange={(e) => set({ owner: e.target.value })} /></F>
           <F label="소유주 연락처"><input value={c.ownerPhone} onChange={(e) => set({ ownerPhone: e.target.value })} /></F>
@@ -1271,5 +1303,211 @@ function CaseShares({ c, who }: { c: Case; who: string }) {
         </div>
       )}
     </div>
+  );
+}
+
+/* ================= 소유주 명부 ================= */
+
+function OwnerBulk({ roster, onApply, onClose }: { roster: Roster; onApply: (r: Roster, msg: string) => void; onClose: () => void }) {
+  const [text, setText] = useState("");
+  const [excluded, setExcluded] = useState<Set<number>>(new Set());
+  const parsed = useMemo(() => parseOwners(text, roster.owners.map((o) => o.unit)), [text, roster.owners]);
+  const ok = (l: OwnerLine) => !l.errors.length && !excluded.has(l.line);
+  const chosen = parsed.lines.filter(ok);
+  const toggle = (n: number) => {
+    const s = new Set(excluded);
+    if (s.has(n)) s.delete(n);
+    else s.add(n);
+    setExcluded(s);
+  };
+  function apply() {
+    const r = applyOwners(roster.owners, roster.residents, chosen.map((l) => l.row), { owner: emptyOwner, resident: (u) => emptyResident(u) });
+    onApply(
+      { ...roster, owners: r.owners, residents: r.residents },
+      `소유주 ${r.added}곳 추가, ${r.updated}곳 갱신${r.tenants ? `, 입주자 ${r.tenants}명 세대 명부 반영` : ""}했습니다.`,
+    );
+    setText("");
+    setExcluded(new Set());
+  }
+  return (
+    <section className="card no-print" style={{ marginTop: 12 }}>
+      <div className="row" style={{ justifyContent: "space-between" }}>
+        <h2 style={{ margin: 0 }}>벌크 입력 (엑셀에서 붙여넣기)</h2>
+        <button className="ghost small" onClick={onClose}>닫기</button>
+      </div>
+      <p className="muted small">
+        엑셀에서 여러 행을 복사해 붙여넣으세요. 첫 줄에 <b>호실 · 소유주 · 연락처 · 주소 · 입주자</b> 같은 제목이 있으면 제목을 보고 칸을 맞춥니다.
+        제목이 없으면 <b>호실 · 소유주 · 연락처 · 주소 · 입주자 · 입주자 연락처 · 비고</b> 순서로 읽습니다. 같은 호실이 이미 있으면 채운 칸만 바꾸고, 입주자는 세대 명부에 들어갑니다.
+      </p>
+      <textarea
+        className="cl-paste"
+        value={text}
+        placeholder={"호실\t소유주\t연락처\t주소\t입주자\t입주자 연락처\n1107\t홍길동\t010-1234-5678\t서울시 ○○구 ○○로 1\t김철수\t010-2222-3333"}
+        onChange={(e) => {
+          setText(e.target.value);
+          setExcluded(new Set());
+        }}
+      />
+      {parsed.lines.length > 0 && (
+        <>
+          <p className="small">
+            읽은 행 {parsed.lines.length}개{parsed.header ? " (제목 줄 인식)" : ""}{parsed.blank > 0 && ` · 빈 줄 ${parsed.blank}개 건너뜀`} · 반영할 행 <b>{chosen.length}개</b>
+            {" "}(새 호실 {chosen.filter((l) => !l.exists && l.dupOf == null).length} · 갱신 {chosen.filter((l) => l.exists || l.dupOf != null).length})
+          </p>
+          <div className="cl-wrap" style={{ maxHeight: 360 }}>
+            <table className="table cl-table">
+              <thead>
+                <tr>
+                  <th></th><th>줄</th>
+                  {(Object.keys(OWNER_FIELD_LABEL) as (keyof typeof OWNER_FIELD_LABEL)[]).map((k) => <th key={k}>{OWNER_FIELD_LABEL[k]}</th>)}
+                  <th>확인</th>
+                </tr>
+              </thead>
+              <tbody>
+                {parsed.lines.map((l) => (
+                  <tr key={l.line} style={{ opacity: ok(l) ? 1 : 0.5 }}>
+                    <td><input type="checkbox" disabled={!!l.errors.length} checked={ok(l)} onChange={() => toggle(l.line)} /></td>
+                    <td className="muted">{l.line}</td>
+                    {(Object.keys(OWNER_FIELD_LABEL) as (keyof typeof OWNER_FIELD_LABEL)[]).map((k) => <td key={k} className={k === "address" ? "" : "nowrap"}>{l.row[k]}</td>)}
+                    <td className="small">
+                      {l.errors.map((e) => <div key={e} className="error">{e}</div>)}
+                      {l.exists && <div>기존 호실 갱신</div>}
+                      {l.dupOf != null && <div>{l.dupOf}번째 줄과 같은 호실 (뒤 줄이 덮어씀)</div>}
+                      {l.warnings.map((w) => <div key={w} className="muted">{w}</div>)}
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+          <div className="row">
+            <button disabled={!chosen.length} onClick={apply}>{chosen.length}행 명부에 반영</button>
+          </div>
+        </>
+      )}
+    </section>
+  );
+}
+
+function OwnerView() {
+  const [roster, setRoster] = useState<Roster | null>(null);
+  const [status, setStatus] = useState<SyncStatus>("loading");
+  const [reload, setReload] = useState(0);
+  const [bulk, setBulk] = useState(false);
+  const [q, setQ] = useState("");
+  const [msg, setMsg] = useState("");
+  const skipSave = useRef(true);
+
+  useEffect(() => {
+    let alive = true;
+    setStatus("loading");
+    loadData<Roster>("roster").then(({ value, status }) => {
+      if (!alive) return;
+      setStatus(status);
+      if (status !== "server") return setRoster(null);
+      const r = normalizeRoster(value);
+      skipSave.current = !!r;
+      setRoster(r ?? seedRoster());
+    });
+    return () => {
+      alive = false;
+    };
+  }, [reload]);
+
+  useEffect(() => {
+    if (!roster) return;
+    if (skipSave.current) {
+      skipSave.current = false;
+      return;
+    }
+    queueSave("roster", roster, setStatus);
+  }, [roster]);
+
+  if (!roster)
+    return (
+      <div className="row">
+        {status === "loading" ? <p className="muted">불러오는 중…</p> : <p className="warn">명부를 불러오지 못했습니다.</p>}
+        <SyncBadge status={status} onRetry={() => setReload((n) => n + 1)} />
+      </div>
+    );
+
+  const now = today();
+  const tenantOf = (u: string) =>
+    roster.residents.filter((r) => normUnit(r.unit) === normUnit(u) && isCurrent(r, now) && r.name).map((r) => r.name).join(", ");
+  const s = q.trim().toLowerCase();
+  const list = roster.owners
+    .filter((o) => !s || [o.unit, o.name, o.phone, o.address, o.coOwners].join(" ").toLowerCase().includes(s))
+    .sort(byUnit);
+  const upd = (id: string, patch: Partial<OwnerEntry>) => setRoster({ ...roster, owners: roster.owners.map((o) => (o.id === id ? { ...o, ...patch } : o)) });
+
+  async function fromMeeting() {
+    const { value } = await loadData<Meeting>("meeting:current");
+    const src = (value?.owners ?? []).filter((o) => o.unit && o.name);
+    if (!src.length) return setMsg("총회 준비의 구분소유자 명부가 비어 있습니다.");
+    const rows = src.map((o) => ({ unit: normUnit(o.unit), name: o.name, phone: o.phone ?? "", address: o.address ?? "", coOwners: o.coOwners ?? "", area: o.area ?? "", tenant: "", tenantPhone: "", note: "" }));
+    const r = applyOwners(roster!.owners, roster!.residents, rows, { owner: emptyOwner, resident: (u) => emptyResident(u) });
+    setRoster({ ...roster!, owners: r.owners });
+    setMsg(`총회 준비 명부에서 ${r.added}곳 추가, ${r.updated}곳 갱신했습니다.`);
+  }
+
+  function exportXlsx() {
+    const head = ["호실", "소유주", "연락처", "주소", "공유자", "전유면적(㎡)", "현재 입주자", "비고"];
+    const grid = [head, ...list.map((o) => [o.unit, o.name, o.phone, o.address, o.coOwners, o.area, tenantOf(o.unit), o.note])];
+    void saveXlsx(`소유주명부_${now}.xlsx`, [{ name: "소유주 명부", grid }]);
+  }
+
+  return (
+    <>
+      <div className="row toolbar no-print">
+        <button onClick={() => setRoster({ ...roster, owners: [...roster.owners, emptyOwner()] })}>+ 소유주 추가</button>
+        <button className="ghost" onClick={() => setBulk(!bulk)}>벌크 입력 (엑셀 붙여넣기)</button>
+        <button className="ghost" onClick={fromMeeting}>총회 준비 명부에서 가져오기</button>
+        <input placeholder="호실·이름·전화 검색" value={q} onChange={(e) => setQ(e.target.value)} />
+        <button className="ghost" onClick={exportXlsx}>엑셀 저장</button>
+        <button className="ghost" onClick={() => window.print()}>인쇄</button>
+        <SyncBadge status={status} onRetry={() => setReload((n) => n + 1)} />
+      </div>
+      {msg && <p className="small" style={{ color: "#15803d" }}>{msg}</p>}
+      {bulk && (
+        <OwnerBulk
+          roster={roster}
+          onClose={() => setBulk(false)}
+          onApply={(r, m) => {
+            setRoster(r);
+            setMsg(m);
+            setBulk(false);
+          }}
+        />
+      )}
+      <div className="card cl-wrap" style={{ marginTop: 12 }}>
+        <div className="cl-print-title">소유주 명부 ({now})</div>
+        <table className="table cl-table cl-roster">
+          <thead>
+            <tr><th>호실</th><th>소유주</th><th>연락처</th><th>주소</th><th>공유자</th><th>전유면적(㎡)</th><th>현재 입주자</th><th>비고</th><th className="no-print"></th></tr>
+          </thead>
+          <tbody>
+            {list.length === 0 && (
+              <tr><td colSpan={9} className="muted">소유주 명부가 비어 있습니다. ‘벌크 입력’으로 엑셀에서 붙여넣거나 ‘총회 준비 명부에서 가져오기’를 누르세요.</td></tr>
+            )}
+            {list.map((o) => (
+              <tr key={o.id}>
+                <td><input className="unit" value={o.unit} onChange={(e) => upd(o.id, { unit: e.target.value })} onBlur={() => upd(o.id, { unit: normUnit(o.unit) })} /></td>
+                <td><input className="name" value={o.name} onChange={(e) => upd(o.id, { name: e.target.value })} /></td>
+                <td><input className="phone" value={o.phone} onChange={(e) => upd(o.id, { phone: e.target.value })} onBlur={() => upd(o.id, { phone: o.phone && fmtPhone(o.phone) })} /></td>
+                <td><input style={{ minWidth: 220 }} value={o.address} onChange={(e) => upd(o.id, { address: e.target.value })} /></td>
+                <td><input className="name" value={o.coOwners} onChange={(e) => upd(o.id, { coOwners: e.target.value })} /></td>
+                <td><input className="unit" value={o.area} onChange={(e) => upd(o.id, { area: e.target.value })} /></td>
+                <td className="small">{tenantOf(o.unit)}</td>
+                <td><input value={o.note} onChange={(e) => upd(o.id, { note: e.target.value })} /></td>
+                <td className="no-print">
+                  <button className="ghost small danger" onClick={() => confirm(`${o.unit}호 ${o.name} 줄을 지울까요?`) && setRoster({ ...roster, owners: roster.owners.filter((x) => x.id !== o.id) })}>삭제</button>
+                </td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+        <p className="muted small no-print">{roster.owners.length}개 호실 · 사건 카드의 ‘명부에서 불러오기’는 이 명부를 먼저 보고, 없으면 총회 준비 명부를 봅니다. 입주자는 ‘세대 명부·할인’ 탭에서 관리합니다.</p>
+      </div>
+    </>
   );
 }
