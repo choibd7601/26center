@@ -96,7 +96,14 @@ export function parseBulk(text: string, opts: { ym?: string; existing?: BulkRow[
       if (!vendor && !desc) warnings.push("거래처·내역 없음");
       if (!category) warnings.push("계정과목 없음");
       else if (categories && !categories.includes(category)) warnings.push(`부과항목 목록에 없음: ${category}`);
-      if (date && ym && date.slice(0, 7) !== ym) warnings.push(`${+ym.slice(5)}월이 아닌 날짜`);
+      // 날짜가 지난달이어도 열어 둔 달 경비내역서에 그대로 넣는다(경비내역서는 지난달 1일부터 받음).
+      // 지난달·이번 달이 아닌 날짜만 알려준다.
+      if (date && ym) {
+        const [y, m] = ym.split("-").map(Number);
+        const prev = m === 1 ? `${y - 1}-12` : `${y}-${pad(m - 1)}`;
+        const dm = date.slice(0, 7);
+        if (dm !== ym && dm !== prev) warnings.push(`${+ym.slice(5)}월·지난달이 아닌 날짜`);
+      }
 
       const row: BulkRow = {
         date: date ?? dateS,
