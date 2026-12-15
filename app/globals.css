@@ -159,3 +159,9 @@ button.small { padding: 2px 8px; font-size: 13px; }
 .bulk-preview tr.warned td { background: #f9fafb; }
 .bulk-preview tr.off td { opacity: 0.55; }
 .dup-text { color: #92400e; font-weight: 600; }
+
+/* 관리비부과항목별 합계: 고지서 입력 확인 체크 */
+.table.summary .chk { width: 56px; text-align: center; }
+.table.summary .chk input { width: 18px; height: 18px; cursor: pointer; }
+.table.summary tr.done td { background: #ecfdf5; color: var(--muted); }
+@media print { .table.summary tr.done td { background: none; color: inherit; } }
