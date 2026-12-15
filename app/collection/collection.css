@@ -59,3 +59,28 @@ textarea.cl-paste { width: 100%; min-height: 110px; font: inherit; font-size: 13
 .cl-roster td select { min-width: 118px; }
 .cl-roster td input.name { min-width: 90px; }
 .cl-roster td input.phone { min-width: 120px; }
+/* 사건 요약서 */
+.cs { background: #fff; border: 1px solid var(--line); border-radius: 10px; padding: 20px; margin-top: 16px; }
+.cs-title { font-size: 18px; display: flex; gap: 8px; align-items: center; }
+.cs-kv { width: 100%; border-collapse: collapse; font-size: 14px; margin-bottom: 8px; }
+.cs-kv th, .cs-kv td { border: 1px solid #d1d5db; padding: 5px 8px; text-align: left; vertical-align: top; }
+.cs-kv th { background: #f3f4f6; width: 170px; font-weight: 600; white-space: nowrap; }
+.cs-block { margin-top: 14px; }
+.cs-block h3 { font-size: 15px; margin: 0 0 6px; }
+.cs-files { margin: 0; padding-left: 18px; }
+.cs-files a { cursor: pointer; text-decoration: underline; color: var(--accent); }
+.cs-foot { text-align: center; font-size: 18px; font-weight: 700; margin: 24px 0 0; }
+.cl-files { list-style: none; padding: 0; margin: 0; }
+.cl-files li { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; padding: 5px 0; border-bottom: 1px solid #f1f1f1; font-size: 14px; }
+.cl-files a { cursor: pointer; text-decoration: underline; color: var(--accent); }
+.cl-share-new { background: #f8fafc; border: 1px solid var(--line); border-radius: 8px; padding: 12px; margin: 8px 0; }
+.cl-secret { background: #ecfdf5; border: 1px solid #10b981; border-radius: 8px; padding: 12px; margin: 8px 0; }
+.cl-secret code { font-size: 15px; background: #fff; padding: 2px 6px; border-radius: 4px; border: 1px solid #d1d5db; word-break: break-all; }
+.cl-note { background: #eff6ff; border-radius: 6px; padding: 6px 10px; margin: 4px 0; font-size: 14px; white-space: pre-wrap; }
+.cl-caselist { max-height: 260px; overflow: auto; border: 1px solid var(--line); border-radius: 6px; padding: 6px 10px; background: #fff; }
+.cl-caselist label { display: flex; gap: 8px; align-items: center; font-weight: 400; padding: 2px 0; }
+.sh { max-width: 900px; margin: 0 auto; }
+@media print {
+  .cs { border: none; padding: 0; margin: 0; page-break-after: always; }
+  .cs-kv { font-size: 11px; }
+}
