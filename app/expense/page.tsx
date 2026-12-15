@@ -9,7 +9,8 @@ import BulkPaste from "@/components/BulkPaste";
 import type { BulkRow } from "@/lib/bulkPaste";
 
 type Row = { date: string; vendor: string; desc: string; amount: string; note: string; category: string };
-type Sheet = { periodStart: string; periodEnd: string; carryOver: string; rows: Row[] };
+// checked: 관리비부과항목별 합계에서 고지서에 옮겨 적은 항목 (단순 확인용)
+type Sheet = { periodStart: string; periodEnd: string; carryOver: string; rows: Row[]; checked?: string[] };
 
 const CATEGORIES = [
   "지급수수료",
@@ -589,21 +590,33 @@ export default function ExpensePage() {
               <th>관리비부과항목</th>
               <th className="cnt">건수</th>
               <th className="amt">금액</th>
+              <th className="chk no-print" title="고지서에 입력한 항목 체크">확인</th>
             </tr>
           </thead>
           <tbody>
             {totals.byCat.length === 0 && (
               <tr>
-                <td colSpan={3} className="muted pad">
+                <td colSpan={4} className="muted pad">
                   금액과 관리비부과항목을 입력하면 항목별로 합산됩니다.
                 </td>
               </tr>
             )}
             {totals.byCat.map(([c, n, k]) => (
-              <tr key={c}>
+              <tr key={c} className={sheet.checked?.includes(c) ? "done" : ""}>
                 <td className="pad">{c}</td>
                 <td className="pad right">{k}</td>
                 <td className="pad right">{fmt(n)}</td>
+                <td className="chk no-print">
+                  <input
+                    type="checkbox"
+                    aria-label={`${c} 고지서 입력 확인`}
+                    checked={sheet.checked?.includes(c) ?? false}
+                    onChange={(e) => {
+                      const cur = sheet.checked ?? [];
+                      update({ checked: e.target.checked ? [...cur, c] : cur.filter((x) => x !== c) });
+                    }}
+                  />
+                </td>
               </tr>
             ))}
           </tbody>
@@ -612,6 +625,9 @@ export default function ExpensePage() {
               <th>합 계</th>
               <th className="right">{totals.byCat.reduce((x, [, , k]) => x + k, 0)}</th>
               <th className="right">{fmt(totals.sum)}</th>
+              <th className="chk no-print small">
+                {totals.byCat.filter(([c]) => sheet.checked?.includes(c)).length}/{totals.byCat.length}
+              </th>
             </tr>
           </tfoot>
         </table>
